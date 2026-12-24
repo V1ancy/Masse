@@ -58,9 +58,16 @@ int main()
         q.detail = 100; const auto b = run (in, q);
         const double ka = amp (a.l, 7000, sr, 48000, 48000) / g, kb = amp (b.l, 7000, sr, 48000, 48000) / g;
         check (ka < 0.6, "Detail 0: the top is lost (share kept)", ka);
-        check (kb > 0.85, "Detail 100: the top is kept (share kept)", kb);
+        check (kb > 0.8, "Detail 100: the top is kept (share kept)", kb);
         const double cost = ms::gainToDb (rms (a.l, 48000, 96000) / rms (b.l, 48000, 96000));
         check (cost < 3.5, "Detail 100: cost in level (dB)", cost);
+    }
+    { // ... and the mids too (a door set too high keeps the highs but eats them)
+        Sig in = bassAndTop (sr, 3.0, 0.95, 0.0);
+        for (size_t i = 0; i < in.size(); ++i) in[i] += (float) (0.05 * std::sin (2 * ms::pi * 930 * (double) i / sr));
+        auto q = p; q.driveDb = 8; q.shape = 100; q.detail = 100;
+        const double k = amp (run (in, q).l, 930, sr, 48000, 48000) / (ms::dbToGain (8) * 0.05);
+        check (k > 0.8, "Detail 100: the mids are kept (share kept)", k);
     }
     { // ceiling, extreme settings, sample rates, odd blocks
         for (double r : { 44100.0, 48000.0, 96000.0, 192000.0 })

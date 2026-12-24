@@ -5,8 +5,8 @@
 //   -> Or: instantaneous gain that lifts what is quiet (up to 6 dB) and vanishes at the ceiling. Lows and mids follow
 //      it sample by sample, the highs follow its 30 ms average, so the bass does not modulate them
 //   -> doors: side branches, after the Gyraf G21. The sound itself goes straight through; what exceeds the ceiling is
-//      low-passed (linear phase, so it stays aligned) and taken away, five times in a row. The lows and mids give way
-//      and leave room for the detail under the ceiling
+//      low-passed at 500 Hz (linear phase, so it stays aligned) and taken away, four times in a row. Kick and bass give
+//      way and leave room for the mids and highs under the ceiling
 //   -> clip of what still exceeds, 4x oversampled (2x from 88.2 kHz) with antiderivative anti-aliasing, in correction form
 //   -> ceiling
 // With Or at 0 and nothing over the ceiling, the output is the delayed input, bit for bit.
@@ -90,11 +90,11 @@ struct Curve
 class Engine
 {
 public:
-    static constexpr int numDoors = 5, osDelay = 32;
+    static constexpr int numDoors = 4, osDelay = 32;
 
     struct Params
     {
-        double driveDb = 3.0, shape = 75.0, detail = 70.0, goldDb = 0.0, ceilingDb = -0.3;
+        double driveDb = 3.0, shape = 75.0, detail = 35.0, goldDb = 0.0, ceilingDb = -0.3;
         bool strict = true;      // hard stop at the ceiling for the rare overshoots of the oversampling filter
         bool link = false;       // output lowered by exactly the Drive (fixed gain, safe to export)
         bool match = false;      // listening only: output brought to the loudness of the input
@@ -110,9 +110,12 @@ public:
     void prepare (double sampleRate)
     {
         sr = sampleRate;
-        taps = std::min (511, (int) std::floor (sr * 0.002 / 2) * 2 + 1);   // 2 ms
+        taps = std::min (1001, (int) std::floor (sr * 0.005 / 2) * 2 + 1);       // doors: 5 ms
         doorDelay = (taps - 1) / 2;
-        hDoor = design (taps, 2500.0 / sr, 5.0, 1.0);
+        hDoor = design (taps, 500.0 / sr, 4.0, 1.0);
+        goldTaps = std::min (511, (int) std::floor (sr * 0.002 / 2) * 2 + 1);    // Or: 2 ms
+        goldDelay = (goldTaps - 1) / 2;
+        hGold = design (goldTaps, 2500.0 / sr, 5.0, 1.0);
         // up: odd length, down: even length. Delays up + down + half a sample for the ADAA = exactly 32 samples
         os = sr < 80000 ? 4 : 2;
         const auto hUp = design (32 * os - 1, 0.44 / os, 7.5, os);
@@ -138,7 +141,7 @@ public:
         fresh = true;
     }
 
-    int latency() const { return (numDoors + 1) * doorDelay + osDelay; }
+    int latency() const { return numDoors * doorDelay + goldDelay + osDelay; }
 
     void setParams (const Params& p)
     {
@@ -185,12 +188,12 @@ public:
                 s.goldIn.push (y);
                 s.goldGain.push (y * g);
                 s.goldMean += cMean * (g - s.goldMean);
-                y = s.goldIn.at (doorDelay);
+                y = s.goldIn.at (goldDelay);
                 win[0] += y * y;
                 if (gold > 0)
                 {
-                    const double low = dot (hDoor.data(), s.goldIn.window (taps), taps);
-                    y += dot (hDoor.data(), s.goldGain.window (taps), taps) + (y - low) * s.goldMean;
+                    const double low = dot (hGold.data(), s.goldIn.window (goldTaps), goldTaps);
+                    y += dot (hGold.data(), s.goldGain.window (goldTaps), goldTaps) + (y - low) * s.goldMean;
                 }
                 win[1] += y * y;
                 win[2] = std::max (win[2], std::abs (y));
@@ -293,8 +296,8 @@ private:
     Params cur;
     Curve curve;
     double sr = 48000;
-    int taps = 97, doorDelay = 48, os = 4;
-    std::vector<double> hDoor, hDown, phase[4];
+    int taps = 241, doorDelay = 120, goldTaps = 97, goldDelay = 48, os = 4;
+    std::vector<double> hDoor, hGold, hDown, phase[4];
     bool fresh = true;
     double drive = 1, ceiling = 1, gold = 0, detail = 0.7, shape = 0.75, linkMix = 0, bypassMix = 0, deltaMix = 0, matchGain = 1;
     double rmsIn = 0, rmsOut = 0, meterIn = 0, meterOut = 0;

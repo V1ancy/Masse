@@ -2,7 +2,7 @@
 
 Écrêteur à détail préservé, pensé pour pousser fort (club) sans que le kick et la basse effacent le reste.
 Le son passe tout droit ; des « portes » (branches latérales, d'après le Gyraf G21) ne s'ouvrent que quand ça déborde et
-retirent l'excès dans le grave et le médium, en phase, pour laisser la place au détail sous le plafond. Ce qui dépasse encore
+retirent l'excès dans le grave (sous 500 Hz), en phase, pour laisser la place au détail sous le plafond. Ce qui dépasse encore
 est écrêté, en ×4 (×2 dès 88,2 kHz) avec anti-repliement par primitive (ADAA).
 
 ![Interface](docs/interface.png)
@@ -13,7 +13,7 @@ et la basse (0 : écrêteur classique). **Or** remonte les passages faibles, jus
 d'autant que le Drive monte. *Volume égal* et *delta*
 servent à l'écoute : à couper avant d'exporter.
 
-Rien ne dépasse et Or à 0 : la sortie est identique à l'entrée. Latence : 320 échantillons à 48 kHz (6,7 ms), compensée par le DAW.
+Rien ne dépasse et Or à 0 : la sortie est identique à l'entrée. Latence : 560 échantillons à 48 kHz (11,7 ms), compensée par le DAW.
 
 VST3 (Windows, macOS) et AU (macOS), compilés par GitHub Actions : onglet Actions, dernier build, artefacts.
 La version JSFX pour Reaper est dans `jsfx/Masse.jsfx` (même son, plus lourde).

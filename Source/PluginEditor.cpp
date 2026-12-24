@@ -12,7 +12,7 @@ MasseView::MasseView (MasseProcessor& p) : proc (p)
                fr ("Forme de l'écrêtage. À gauche (0) : doux, plus rond et plus chaud, un peu moins fort. À droite (100) : dur, le plus de volume et d'impact."));
     setupKnob (detailKnob, "detail", fr ("détail"),
                fr ("Détail : la place gardée sous le plafond pour ce qui est posé sur le kick et la basse (hats, voix, synthés). "
-                   "À 0 : écrêteur classique. À 100 : le grave et le médium cèdent, le détail reste entier, avec un peu moins de volume."));
+                   "À 0 : écrêteur classique. À 100 : le kick et la basse cèdent, le reste est presque entier, avec moins de volume et de grave. Sur une batterie seule, reste vers 0 à 25."));
     setupKnob (goldKnob, "gold", "or",
                fr ("Or : remonte les passages faibles, jusqu'à 6 dB, sans toucher aux crêtes. Remplit le creux entre les kicks. "
                    "Commence vers 2 ou 3 dB : trop haut, le kick se détache moins."));

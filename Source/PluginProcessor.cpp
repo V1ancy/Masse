@@ -46,7 +46,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout MasseProcessor::createLayout
     NormalisableRange<float> ceil (-12.0f, 0.0f, 0.1f); ceil.setSkewForCentre (-3.0f);
     layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "drive", 1 }, "Drive", NormalisableRange<float> (0, 24, 0.1f), 3.0f, db (true)));
     layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "shape", 1 }, "Forme (doux > dur)", NormalisableRange<float> (0, 100, 1), 75.0f, pct));
-    layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "detail", 1 }, u8 ("D\xc3\xa9tail"), NormalisableRange<float> (0, 100, 1), 70.0f, pct));
+    layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "detail", 1 }, u8 ("D\xc3\xa9tail"), NormalisableRange<float> (0, 100, 1), 35.0f, pct));
     layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "gold", 1 }, "Or", NormalisableRange<float> (0, 6, 0.1f), 0.0f, db (true)));
     layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "ceiling", 1 }, "Plafond", ceil, -0.3f, db (false)));
     layout.add (std::make_unique<AudioParameterBool> (ParameterID { "strict", 1 }, "Plafond strict", true));
@@ -140,11 +140,11 @@ void MasseProcessor::applyPreset (int index)
 
     switch (index)
     {
-        case 1: set ("drive", 2.0f); set ("shape", 60.0f); set ("detail", 85.0f); break;
-        case 2: set ("drive", 8.0f); set ("shape", 90.0f); set ("detail", 65.0f); break;
-        case 3: set ("drive", 6.0f); set ("detail", 80.0f); set ("gold", 2.5f); break;
-        case 4: set ("drive", 6.0f); set ("shape", 100.0f); set ("detail", 50.0f); break;
-        case 5: set ("drive", 6.0f); set ("shape", 30.0f); set ("detail", 70.0f); break;
+        case 1: set ("drive", 2.0f); set ("shape", 60.0f); set ("detail", 50.0f); break;
+        case 2: set ("drive", 8.0f); set ("shape", 90.0f); set ("detail", 30.0f); break;
+        case 3: set ("drive", 6.0f); set ("detail", 40.0f); set ("gold", 2.5f); break;
+        case 4: set ("drive", 6.0f); set ("shape", 100.0f); set ("detail", 15.0f); break;
+        case 5: set ("drive", 6.0f); set ("shape", 30.0f); set ("detail", 40.0f); break;
         default: break;
     }
 }

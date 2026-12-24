@@ -1,6 +1,6 @@
-desc:Masse - ecreteur a detail preserve (Dietcoke audio) - 0.3
+desc:Masse - ecreteur a detail preserve (Dietcoke audio) - 0.4
 // Principe : le son passe tout droit. Des "portes" (branches laterales, comme sur le Gyraf G21) ne s'ouvrent que
-// quand ca deborde, et retirent l'exces dans le grave et le medium, en phase, pour laisser la place au detail
+// quand ca deborde, et retirent l'exces dans le grave (sous 500 Hz), en phase, pour laisser la place au detail
 // sous le plafond. Ce qui depasse encore est ecrete, en 4x avec anti-repliement par primitive (ADAA).
 // Or : gain instantane qui remonte les passages faibles (jusqu'a 6 dB) et s'annule au plafond. Le grave et le medium
 // suivent ce gain a chaque echantillon, l'aigu suit sa moyenne, pour que la basse ne fasse pas trembler l'aigu.
@@ -8,7 +8,7 @@ desc:Masse - ecreteur a detail preserve (Dietcoke audio) - 0.3
 
 slider1:drive=6<0,24,0.1>Drive (dB)
 slider2:shape=75<0,100,1>Forme (0 doux, 100 dur)
-slider3:detail=70<0,100,1>Detail (0 ecreteur classique, 100 detail entier)
+slider3:detail=35<0,100,1>Detail (0 ecreteur classique, 100 detail entier)
 slider4:ceil_db=-0.3<-12,0,0.1>Plafond (dB)
 slider5:listen=0<0,2,1{Normal,Volume egal a l'entree,Delta (ce qui est retire)}>Ecoute
 
@@ -24,7 +24,7 @@ out_pin:droite
 options:no_meter
 
 @init
-ITER = 5;           // passages des portes
+ITER = 4;           // passages des portes
 HIST = 1024;        // historique FIR (puissance de 2, ecrit deux fois)
 DL = 8192;          // retards
 OSN = 128;
@@ -40,6 +40,7 @@ function design(h n fc beta g) local(i m c s r v)
 
 M = 0;
 hdoor = M; M += 1024;
+hgold = M; M += 1024;
 hup = M; M += 256; hdn = M; M += 256;
 dbuf = M; M += 2*ITER*2*HIST;     // exces, par canal et passage
 ybuf = M; M += 2*ITER*2*HIST;     // signal, par canal et passage
@@ -51,13 +52,16 @@ st = M; M += 2*8;
 
 gbuf = M; M += 2*4*HIST;           // Or : son, puis son x gain
 memset(0, 0, M);
-taps = min(511, floor(srate*0.002/2)*2 + 1);      // 2 ms
+taps = min(1001, floor(srate*0.005/2)*2 + 1);     // portes : 5 ms
 D = (taps-1)/2;
-design(hdoor, taps, 2500/srate, 5, 1);
+design(hdoor, taps, 500/srate, 4, 1);
+gtaps = min(511, floor(srate*0.002/2)*2 + 1);     // Or : 2 ms
+GD = (gtaps-1)/2;
+design(hgold, gtaps, 2500/srate, 5, 1);
 // 4x : montee impaire (127, retard 63), descente paire (130, retard 64,5) + 1/2 de l'ADAA = 128 = 32 echantillons
 design(hup, 127, 0.110, 7.5, 4);
 design(hdn, 130, 0.110, 7.5, 1);
-LAT = (ITER+1)*D + 32;
+LAT = ITER*D + GD + 32;
 pdc_delay = LAT; pdc_bot_ch = 0; pdc_top_ch = 2;
 pos = 0; vpos = 0; xpos = 0;
 pin = pout = 0; mgain = 1;
@@ -107,8 +111,8 @@ loop(2,
   gb[pos] = gb[pos+HIST] = y;
   gb2[pos] = gb2[pos+HIST] = y*gk;
   s[3] += cgold*(gk - s[3]);
-  y = gb[pos + HIST - D];
-  g_gold > 0 ? ( glow = conv(hdoor, gb + pos + HIST, taps); y += conv(hdoor, gb2 + pos + HIST, taps) + (y - glow)*s[3]; );
+  y = gb[pos + HIST - GD];
+  g_gold > 0 ? ( glow = conv(hgold, gb + pos + HIST, gtaps); y += conv(hgold, gb2 + pos + HIST, gtaps) + (y - glow)*s[3]; );
   // ---- portes
   loop(ITER,
     yb = ybuf + (o+k)*2*HIST; db = dbuf + (o+k)*2*HIST;
