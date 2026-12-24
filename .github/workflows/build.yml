@@ -1,0 +1,70 @@
+name: Build VST3
+
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure (Windows)
+        if: runner.os == 'Windows'
+        run: cmake -B build -DCMAKE_BUILD_TYPE=Release
+
+      - name: Configure (macOS universal)
+        if: runner.os == 'macOS'
+        run: cmake -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64" -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0
+
+      - name: Build
+        run: cmake --build build --config Release --parallel
+
+      - name: Engine tests
+        if: runner.os == 'macOS'
+        run: |
+          c++ -O2 -std=c++17 -ISource tests/engine_test.cpp -o engine_test
+          ./engine_test
+
+      - name: Sign (ad-hoc, macOS)
+        if: runner.os == 'macOS'
+        run: |
+          codesign --force --deep -s - "build/Masse_artefacts/Release/VST3/Masse.vst3"
+          codesign --force --deep -s - "build/Masse_artefacts/Release/AU/Masse.component"
+
+      - name: Upload
+        uses: actions/upload-artifact@v4
+        with:
+          name: Masse-${{ runner.os }}
+          path: |
+            build/Masse_artefacts/Release/VST3
+            build/Masse_artefacts/Release/AU
+          if-no-files-found: error
+
+      - name: Validate VST3 with pluginval (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          Invoke-WebRequest https://github.com/Tracktion/pluginval/releases/latest/download/pluginval_Windows.zip -OutFile pluginval.zip
+          Expand-Archive pluginval.zip -DestinationPath pluginval
+          $plugin = (Resolve-Path "build/Masse_artefacts/Release/VST3/Masse.vst3").Path
+          # pluginval is a GUI-subsystem app on Windows: wait for it explicitly, otherwise PowerShell does not
+          $p = Start-Process -FilePath "pluginval\pluginval.exe" -ArgumentList "--strictness-level 10 --validate `"$plugin`"" -NoNewWindow -Wait -PassThru
+          Write-Host "pluginval exit code: $($p.ExitCode)"
+          if ($p.ExitCode -ne 0) { exit 1 }
+
+      - name: Validate VST3 and AU (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          curl -sSL -o pluginval.zip https://github.com/Tracktion/pluginval/releases/latest/download/pluginval_macOS.zip
+          unzip -q pluginval.zip
+          ./pluginval.app/Contents/MacOS/pluginval --strictness-level 10 --validate "build/Masse_artefacts/Release/VST3/Masse.vst3"
+          mkdir -p ~/Library/Audio/Plug-Ins/Components
+          cp -R "build/Masse_artefacts/Release/AU/Masse.component" ~/Library/Audio/Plug-Ins/Components/
+          killall -9 AudioComponentRegistrar || true
+          auval -v aufx Mass Dcka

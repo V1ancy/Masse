@@ -1,0 +1,166 @@
+desc:Masse - ecreteur a detail preserve (Dietcoke audio) - 0.2
+// Principe : le son passe tout droit. Des "portes" (branches laterales, comme sur le Gyraf G21) ne s'ouvrent que
+// quand ca deborde, et retirent l'exces dans le grave et le medium, en phase, pour laisser la place au detail
+// sous le plafond. Ce qui depasse encore est ecrete, en 4x avec anti-repliement par primitive (ADAA).
+// Or : gain instantane qui remonte les passages faibles (jusqu'a 6 dB) et s'annule au plafond. Le grave et le medium
+// suivent ce gain a chaque echantillon, l'aigu suit sa moyenne, pour que la basse ne fasse pas trembler l'aigu.
+// Or a 0 et rien qui deborde = sortie identique a l'entree (au retard pres).
+
+slider1:drive=6<0,24,0.1>Drive (dB)
+slider2:shape=75<0,100,1>Forme (0 doux, 100 dur)
+slider3:detail=70<0,100,1>Detail (0 ecreteur classique, 100 detail entier)
+slider4:ceil_db=-0.3<-12,0,0.1>Plafond (dB)
+slider5:listen=0<0,2,1{Normal,Volume egal a l'entree,Delta (ce qui est retire)}>Ecoute
+
+slider7:gold=0<0,6,0.1>Or (dB)
+slider6:strict=1<0,1,1{Non - plus propre avant un limiteur,Oui}>Plafond strict
+
+in_pin:gauche
+in_pin:droite
+out_pin:gauche
+out_pin:droite
+
+options:no_meter
+
+@init
+ITER = 5;           // passages des portes
+HIST = 1024;        // historique FIR (puissance de 2, ecrit deux fois)
+DL = 8192;          // retards
+OSN = 128;
+
+function i0(x) local(s t k) ( s = 1; t = 1; k = 1; loop(30, t *= sqr(x/(2*k)); s += t; k += 1;); s; );
+// passe-bas a phase lineaire, fenetre de Kaiser, somme = g
+function design(h n fc beta g) local(i m c s r v)
+( c = (n-1)/2; s = 0; i = 0;
+  loop(n, m = i - c; r = m/c;
+    v = (abs(m) < 0.000001 ? 2*fc : sin(2*$pi*fc*m)/($pi*m)) * i0(beta*sqrt(max(0,1-r*r)))/i0(beta);
+    h[i] = v; s += v; i += 1;);
+  i = 0; loop(n, h[i] *= g/s; i += 1;); );
+
+M = 0;
+hdoor = M; M += 1024;
+hup = M; M += 256; hdn = M; M += 256;
+dbuf = M; M += 2*ITER*2*HIST;     // exces, par canal et passage
+ybuf = M; M += 2*ITER*2*HIST;     // signal, par canal et passage
+ubuf = M; M += 2*2*HIST;          // surechantillonnage, entree
+vbuf = M; M += 2*2*HIST;          // surechantillonnage, exces (a 4x)
+xdl = M; M += 2*DL;               // son d'entree retarde (delta, volume egal)
+zr = M; M += 2*ITER;              // echantillons depuis le dernier exces
+st = M; M += 2*8;
+
+gbuf = M; M += 2*4*HIST;           // Or : son, puis son x gain
+memset(0, 0, M);
+taps = min(511, floor(srate*0.002/2)*2 + 1);      // 2 ms
+D = (taps-1)/2;
+design(hdoor, taps, 2500/srate, 5, 1);
+// 4x : montee impaire (127, retard 63), descente paire (130, retard 64,5) + 1/2 de l'ADAA = 128 = 32 echantillons
+design(hup, 127, 0.110, 7.5, 4);
+design(hdn, 130, 0.110, 7.5, 1);
+LAT = (ITER+1)*D + 32;
+pdc_delay = LAT; pdc_bot_ch = 0; pdc_top_ch = 2;
+pos = 0; vpos = 0; xpos = 0;
+pin = pout = 0; mgain = 1;
+gr_door = gr_clip = 0;
+g_drive = 10^(drive/20); g_ceil = 10^(ceil_db/20); g_gold = 10^(gold/20) - 1; g_det = detail/100; k_sh = shape/100;
+
+// courbe (seuil 1) : droite jusqu'au coude a, puis tanh vers 1. Exces f(u)-u et sa primitive.
+function lncosh(x) ( x + log(1 + exp(-2*x)) - 0.69314718056; );
+function ex(u) local(m) ( m = abs(u); m <= ka ? 0 : (m = ka + ksp*(1 - 2/(exp(2*(m-ka)/ksp)+1)) - m; u < 0 ? -m : m;); );
+function EXI(u) local(m) ( m = abs(u); m <= ka ? 0 : ka*(m-ka) + ksp*ksp*lncosh((m-ka)/ksp) - 0.5*(m*m - ka*ka); );
+
+function setshape(s) ( ka = min(s, 0.995); ksp = 1 - ka; kd = ka + 0.6*ksp; );  // kd : niveau que visent les portes
+setshape(k_sh);
+
+// convolution symetrique ; p = echantillon le plus recent
+function conv(h p n) local(q s c)
+( s = 0; q = p - n + 1; c = floor(n/2);
+  loop(c, s += h[]*(p[] + q[]); h += 1; p -= 1; q += 1;);
+  n & 1 ? s += h[]*p[]; s; );
+
+@slider
+t_drive = 10^(drive/20); t_ceil = 10^(ceil_db/20); t_det = detail/100; t_gold = 10^(gold/20) - 1; t_sh = shape/100;
+
+@block
+listen == 1 ? ( mg_t = pout > 0.0000001 && pin > 0.0000001 ? min(4,max(0.02, sqrt(pin/pout))) : 1; ) : mg_t = 1;
+
+@sample
+cs = 1 - exp(-1/(0.02*srate));
+g_drive += cs*(t_drive - g_drive); g_ceil += cs*(t_ceil - g_ceil); g_det += cs*(t_det - g_det);
+g_gold += cs*(t_gold - g_gold); t_gold == 0 && g_gold < 0.00001 ? g_gold = 0;
+cgold = 1 - exp(-1/(0.03*srate));
+abs(t_sh - k_sh) > 0.00001 ? ( k_sh += cs*(t_sh - k_sh); abs(t_sh-k_sh) < 0.0001 ? k_sh = t_sh; setshape(k_sh); );
+mgain += cs*0.05*(mg_t - mgain);
+pos = (pos + 1) & (HIST-1); vb = vpos;
+c = 0;
+loop(2,
+  x = spl(c);
+  xdl[c*DL + xpos] = x;
+  x0 = xdl[c*DL + ((xpos - LAT) & (DL-1))];
+  y = x*g_drive;
+  o = c*ITER;
+  k = 0;
+  // ---- Or
+  gb = gbuf + c*4*HIST; gb2 = gb + 2*HIST; s = st + c*8;
+  gk = g_gold*sqr(1 - min(1, abs(y)));
+  gb[pos] = gb[pos+HIST] = y;
+  gb2[pos] = gb2[pos+HIST] = y*gk;
+  s[3] += cgold*(gk - s[3]);
+  y = gb[pos + HIST - D];
+  g_gold > 0 ? ( glow = conv(hdoor, gb + pos + HIST, taps); y += conv(hdoor, gb2 + pos + HIST, taps) + (y - glow)*s[3]; );
+  // ---- portes
+  loop(ITER,
+    yb = ybuf + (o+k)*2*HIST; db = dbuf + (o+k)*2*HIST;
+    r = y > kd ? y - kd : y < -kd ? y + kd : 0;
+    yb[pos] = yb[pos+HIST] = y;
+    db[pos] = db[pos+HIST] = r;
+    r != 0 ? zr[o+k] = 0 : zr[o+k] += 1;
+    y = yb[pos + HIST - D];
+    zr[o+k] <= taps ? y -= (1 + 0.2*k)*g_det*conv(hdoor, db + pos + HIST, taps);
+    k += 1;
+  );
+  // ---- ecretage 4x + ADAA, sous forme de correction
+  s = st + c*8;                       // 0 : u precedent, 1 : primitive, 2 : depuis le dernier exces
+  ub = ubuf + c*2*HIST; w = vbuf + c*2*HIST;
+  ub[pos] = ub[pos+HIST] = y;
+  abs(y) > 0.7*ka ? s[2] = 0 : s[2] += 1;
+  p = vb;
+  s[2] < 80 ? (
+    j = 0;
+    loop(4,
+      // u4[4n+j] = somme h[j+4i] * y[n-i]
+      a = hup + j; q = ub + pos + HIST; u = 0;
+      loop(j == 3 ? 31 : 32, u += a[]*q[]; a += 4; q -= 1;);
+      G = EXI(u); dd = u - s[0];
+      e = abs(dd) < 0.00001 ? ex(0.5*(u + s[0])) : (G - s[1])/dd;
+      s[0] = u; s[1] = G;
+      p = (p + 1) & (HIST-1); w[p] = w[p+HIST] = e;
+      j += 1;
+      j == 1 ? ( corr = conv(hdn, w + p + HIST, 130); );
+    );
+  ) : (
+    loop(4, p = (p + 1) & (HIST-1); w[p] = w[p+HIST] = 0;);
+    s[0] = y; s[1] = 0; corr = 0;
+  );
+  yd = ub[pos + HIST - 32];
+  z = yd + corr; strict ? z = min(1, max(-1, z));   // rares depassements du filtre 4x
+  // ---- mesures : ce que retirent les portes, ce que retire l'ecretage
+  xg = abs(x0*g_drive); 
+  pin += 0.00002*(x0*x0 - pin); pout += 0.00002*(sqr(z*g_ceil) - pout);
+  m_in = max(m_in*0.9998, xg); m_y = max(m_y*0.9998, abs(yd)); m_out = max(m_out*0.9998, abs(z));
+  spl(c) = listen == 2 ? (x0*g_drive - z)*g_ceil : z*g_ceil*mgain;
+  c += 1;
+);
+vpos = (vpos + 4) & (HIST-1);
+xpos = (xpos + 1) & (DL-1);
+
+@gfx 420 120
+function db(v) ( v > 0.00001 ? 20*log10(v) : -100; );
+function bar(yy lab v)
+( gfx_set(0.85,0.93,0.91); gfx_x = 12; gfx_y = yy; gfx_drawstr(lab);
+  gfx_set(0.25,0.38,0.40); gfx_rect(190, yy, 150, 12);
+  gfx_set(0.45,0.86,0.76); gfx_rect(190, yy, min(150, max(0, v)*12.5), 12);
+  gfx_set(0.85,0.93,0.91); gfx_x = 350; gfx_y = yy; gfx_drawnumber(-max(0,v), 1); gfx_drawstr(" dB"); );
+gfx_set(0.08,0.17,0.20); gfx_rect(0,0,gfx_w,gfx_h); gfx_setfont(1,"Arial",14);
+bar(16, "Portes et Or", db(m_in) - db(m_y));
+bar(44, "Ecretage", db(m_y) - db(m_out));
+gfx_x = 12; gfx_y = 76; gfx_drawstr("Sortie "); gfx_drawnumber(db(m_out*g_ceil), 1); gfx_drawstr(" dBFS");
