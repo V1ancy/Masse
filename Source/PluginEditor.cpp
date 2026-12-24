@@ -8,8 +8,8 @@ MasseView::MasseView (MasseProcessor& p) : proc (p)
 
     setupKnob (driveKnob, "drive", "drive",
                fr ("Drive : pousse le son dans l'écrêtage. Monte jusqu'à ce que le kick commence à saturer, puis règle Détail."));
-    setupKnob (shapeKnob, "shape", "forme",
-               fr ("Forme de l'écrêtage. À droite : dur, le plus de volume et d'impact. À gauche : doux, plus rond et plus chaud, un peu moins fort."));
+    setupKnob (shapeKnob, "shape", fr ("doux \xe2\x86\x92 dur"),
+               fr ("Forme de l'écrêtage. À gauche (0) : doux, plus rond et plus chaud, un peu moins fort. À droite (100) : dur, le plus de volume et d'impact."));
     setupKnob (detailKnob, "detail", fr ("détail"),
                fr ("Détail : la place gardée sous le plafond pour ce qui est posé sur le kick et la basse (hats, voix, synthés). "
                    "À 0 : écrêteur classique. À 100 : le grave et le médium cèdent, le détail reste entier, avec un peu moins de volume."));
@@ -61,6 +61,9 @@ MasseView::MasseView (MasseProcessor& p) : proc (p)
         addAndMakeVisible (b);
         att = std::make_unique<ButtonAtt> (proc.apvts, id, b);
     };
+    toggle (linkBtn, linkAtt, "link", "lié à la sortie",
+            "Drive lié : la sortie baisse d'autant que le Drive monte. Tu règles la saturation sans que le volume grimpe. "
+            "Le gain est fixe, donc utilisable à l'export. Attention : le plafond baisse aussi d'autant.");
     toggle (strictBtn, strictAtt, "strict", "strict",
             "Plafond strict : aucun échantillon ne dépasse le plafond. Coupé, le son est un peu plus propre, mais de rares crêtes dépassent : "
             "à réserver au cas où un limiteur suit.");
@@ -122,13 +125,14 @@ void MasseView::resized()
     ui::placeKnob (goldKnob.slider, 268, 300, 27);
     ui::placeKnob (ceilKnob.slider, 356, 300, 27);
 
-    ceilTrack = ui::placeSegment ({ &strictBtn }, 24, 422);
+    linkTrack = ui::placeSegment ({ &linkBtn }, 24, 422);
+    ceilTrack = ui::placeSegment ({ &strictBtn }, 24 + ui::segmentWidth ({ &linkBtn }) + 24, 422);
     const int mw = ui::segmentWidth ({ &matchBtn }), dw = ui::segmentWidth ({ &deltaBtn }), x = baseW - 24 - mw - 6 - dw;
     listenTrack = ui::placeSegment ({ &matchBtn }, x, 422);
     ui::placeSegment ({ &deltaBtn }, x + mw + 6, 422);
 
-    for (int k = 0; k < 3; ++k)
-        maxRect[k] = juce::Rectangle<float> ((float) display.getCentreX() + (float) (k - 1) * 112.0f - 55.0f, 246.0f, 110.0f, 24.0f).toNearestInt();
+    for (int k = 0; k < ms::Engine::numStages; ++k)
+        maxRect[k] = { display.getX() + 56, 92 + k * 104, display.getWidth() - 112, 72 };
 }
 
 void MasseView::timerCallback()
@@ -168,7 +172,7 @@ void MasseView::drawAnalysis (juce::Graphics& g)
     {
         ui::text (g, label, { cx - 20, 78, 40, 18 }, 13.0f, 1, centred);
         const Rectangle<float> bar (cx - 4, 102, 8, 172);
-        g.setColour (ui::off);
+        g.setColour (ui::ink.withAlpha (0.13f));
         g.fillRoundedRectangle (bar, 4.0f);
         const float h = bar.getHeight() * jlimit (0.0f, 1.0f, (db + 48.0f) / 48.0f);
         g.setColour (ui::deep);
@@ -178,35 +182,36 @@ void MasseView::drawAnalysis (juce::Graphics& g)
     level ((float) display.getX() + 30, meterIn, "in");
     level ((float) display.getRight() - 30, meterOut, "out");
 
-    // ---- three stages: a disc that grows with what is happening right now, the average while it works, the held maximum
-    const char* name[3] = { "or", "portes", "écrêtage" };
-    const char* sub[3] = { "gain", "place au détail", "le reste" };
-    for (int k = 0; k < 3; ++k)
+    // ---- what the plugin does, one row each: how much on average, how much right now (bar, 12 dB wide), the held maximum (tick)
+    const char* name[2] = { "Or", "Écrêtage" };
+    const char* what[2] = { "remonte les passages faibles", "retiré aux crêtes" };
+    for (int k = 0; k < ms::Engine::numStages; ++k)
     {
-        const float cx = (float) maxRect[k].getCentreX(), x = cx - 56, sign = k == 0 ? 1.0f : -1.0f;
-        auto dbText = [sign] (float v) { return v < 0.05f ? String (fr ("–")) : num (sign * v, 1, true) + " dB"; };
-        ui::text (g, fr (name[k]), { x, 74, 112, 22 }, 16.0f, 2, centred);
-        ui::text (g, fr (sub[k]), { x, 95, 112, 17 }, 13.0f, 1, centred);
-        const float a = jlimit (0.0f, 1.0f, stageLed[k] / 6.0f), d = 22.0f + 52.0f * a;       // full at 6 dB
-        g.setColour (ui::deep.withAlpha (0.4f + 0.6f * a));
-        g.fillEllipse (Rectangle<float> (d, d).withCentre ({ cx, 155 }));
-        ui::text (g, "moyenne", { x, 197, 112, 16 }, 12.0f, 1, centred);
-        ui::text (g, dbText (e.avgDb[k].load()), { x, 212, 112, 32 }, 24.0f, 2, centred);
-        ui::text (g, "max " + dbText (e.maxDb[k].load()), maxRect[k].toFloat(), 14.0f, 2, centred, ui::deep);   // click to reset
+        const auto r = maxRect[k].toFloat();
+        const float sign = k == 0 ? 1.0f : -1.0f, mx = e.maxDb[k].load();
+        auto dbText = [sign] (float v) { return v < 0.05f ? String ("0 dB") : num (sign * v, 1, true) + " dB"; };
+        ui::text (g, fr (name[k]), r.withHeight (26), 20.0f, 3);
+        ui::text (g, dbText (e.avgDb[k].load()), r.withHeight (26), 24.0f, 3, Justification::centredRight, ui::deep);
+        ui::text (g, fr (what[k]), r.withTrimmedTop (28).withHeight (18), 14.0f, 2);
+        ui::text (g, "max " + dbText (mx), r.withTrimmedTop (28).withHeight (18), 14.0f, 2, Justification::centredRight);   // click to reset
+        const auto bar = r.withTrimmedTop (55).withHeight (14);
+        auto width = [&] (float v) { return bar.getWidth() * jlimit (0.0f, 1.0f, v / 12.0f); };
+        g.setColour (ui::ink.withAlpha (0.13f));
+        g.fillRoundedRectangle (bar, 7.0f);
+        g.setColour (ui::deep);
+        if (stageLed[k] > 0.05f) g.fillRoundedRectangle (bar.withWidth (jmax (14.0f, width (stageLed[k]))), 7.0f);
+        if (mx > 0.05f) g.fillRect (bar.getX() + jmin (bar.getWidth() - 2.0f, width (mx)), bar.getY() - 3.0f, 2.0f, 20.0f);
     }
 
-    // ---- readouts
-    struct Rd { const char* label; String value; };
-    const Rd rd[3] = { { "volume", num (e.loudnessDb.load(), 1, true) + " dB" }, { "crest in", num (e.crestInDb.load(), 1) + " dB" },
-                       { "crest out", num (e.crestOutDb.load(), 1) + " dB" } };
-    g.setColour (ui::ink.withAlpha (0.14f));
-    g.fillRect ((float) display.getX() + 18, 306.0f, (float) display.getWidth() - 36, 1.0f);
-    for (int i = 0; i < 3; ++i)
-    {
-        const Rectangle<float> c ((float) maxRect[i].getX(), 316, 110, 17);
-        ui::text (g, fr (rd[i].label), c, 13.0f, 1, centred);
-        ui::text (g, rd[i].value, c.translated (0, 18).withHeight (24), 17.0f, 2, centred, i == 0 ? ui::deep : ui::ink);
-    }
+    // ---- result
+    const float x = (float) display.getX() + 18, w = (float) display.getWidth() - 36;
+    g.setColour (ui::ink.withAlpha (0.18f));
+    g.fillRect (x, 308.0f, w, 1.0f);
+    const Rectangle<float> a (x, 317, w * 0.5f, 18), b = a.translated (w * 0.5f, 0);
+    ui::text (g, fr ("volume gagné"), a, 13.5f, 2, centred);
+    ui::text (g, num (e.loudnessDb.load(), 1, true) + " dB", a.translated (0, 19).withHeight (26), 21.0f, 3, centred, ui::deep);
+    ui::text (g, fr ("dynamique, avant \xe2\x86\x92 après"), b, 13.5f, 2, centred);
+    ui::text (g, num (e.crestInDb.load(), 1) + fr (" \xe2\x86\x92 ") + num (e.crestOutDb.load(), 1) + " dB", b.translated (0, 19).withHeight (26), 21.0f, 3, centred, ui::deep);
 }
 
 void MasseView::paint (juce::Graphics& g)
@@ -217,6 +222,7 @@ void MasseView::paint (juce::Graphics& g)
     for (auto* k : { &shapeKnob, &detailKnob, &goldKnob, &ceilKnob })
         ui::knobCaption (g, k->slider, k->title, paramText (k->paramId), 78);
     drawAnalysis (g);
+    ui::segment (g, linkTrack, "drive", false);
     ui::segment (g, ceilTrack, "plafond", false);
     ui::segment (g, listenTrack, fr ("écoute"), false);
 }

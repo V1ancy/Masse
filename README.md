@@ -7,9 +7,10 @@ est écrêté, en ×4 (×2 dès 88,2 kHz) avec anti-repliement par primitive (AD
 
 ![Interface](docs/interface.png)
 
-**Drive** pousse dans l'écrêtage. **Forme** va du doux au dur. **Détail** dose la place gardée pour ce qui est posé sur le kick
+**Drive** pousse dans l'écrêtage. **Doux → dur** règle la forme de l'écrêtage. **Détail** dose la place gardée pour ce qui est posé sur le kick
 et la basse (0 : écrêteur classique). **Or** remonte les passages faibles, jusqu'à 6 dB, sans toucher aux crêtes.
-**Plafond** fixe le niveau maximal ; *strict* interdit tout dépassement, à couper si un limiteur suit. *Volume égal* et *delta*
+**Plafond** fixe le niveau maximal ; *strict* interdit tout dépassement, à couper si un limiteur suit. *Lié à la sortie* baisse la sortie
+d'autant que le Drive monte. *Volume égal* et *delta*
 servent à l'écoute : à couper avant d'exporter.
 
 Rien ne dépasse et Or à 0 : la sortie est identique à l'entrée. Latence : 320 échantillons à 48 kHz (6,7 ms), compensée par le DAW.

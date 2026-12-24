@@ -45,11 +45,12 @@ juce::AudioProcessorValueTreeState::ParameterLayout MasseProcessor::createLayout
                    .withValueFromStringFunction ([] (const String& t) { return parseNum (t); });
     NormalisableRange<float> ceil (-12.0f, 0.0f, 0.1f); ceil.setSkewForCentre (-3.0f);
     layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "drive", 1 }, "Drive", NormalisableRange<float> (0, 24, 0.1f), 3.0f, db (true)));
-    layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "shape", 1 }, "Forme", NormalisableRange<float> (0, 100, 1), 75.0f, pct));
+    layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "shape", 1 }, "Forme (doux > dur)", NormalisableRange<float> (0, 100, 1), 75.0f, pct));
     layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "detail", 1 }, u8 ("D\xc3\xa9tail"), NormalisableRange<float> (0, 100, 1), 70.0f, pct));
     layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "gold", 1 }, "Or", NormalisableRange<float> (0, 6, 0.1f), 0.0f, db (true)));
     layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "ceiling", 1 }, "Plafond", ceil, -0.3f, db (false)));
     layout.add (std::make_unique<AudioParameterBool> (ParameterID { "strict", 1 }, "Plafond strict", true));
+    layout.add (std::make_unique<AudioParameterBool> (ParameterID { "link", 1 }, u8 ("Drive li\xc3\xa9"), false));
     layout.add (std::make_unique<AudioParameterBool> (ParameterID { "match", 1 }, u8 ("Volume \xc3\xa9gal"), false));
     layout.add (std::make_unique<AudioParameterBool> (ParameterID { "delta", 1 }, "Delta", false));
     layout.add (std::make_unique<AudioParameterBool> (ParameterID { "bypass", 1 }, "Bypass", false));
@@ -63,6 +64,7 @@ void MasseProcessor::updateEngineParams()
     ms::Engine::Params p;
     p.driveDb = v ("drive"); p.shape = v ("shape"); p.detail = v ("detail"); p.goldDb = v ("gold"); p.ceilingDb = v ("ceiling");
     p.strict = v ("strict") > 0.5;
+    p.link = v ("link") > 0.5;
     p.match = v ("match") > 0.5;
     p.delta = v ("delta") > 0.5;
     p.bypass = v ("bypass") > 0.5;

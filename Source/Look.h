@@ -15,12 +15,12 @@ struct Theme
 };
 
 const Theme theme { juce::Colour (0xfff0c64a), juce::Colour (0xffa8480f).withAlpha (0.42f),
-                    juce::Colour (0xff3a2407), juce::Colour (0xff7d4600) };
+                    juce::Colour (0xff3a2407), juce::Colour (0xff6b3600) };
 
 const juce::Colour ink = theme.ink, deep = theme.deep, charcoal (0xff2b2c33);
 const juce::Colour veil  = juce::Colours::white.withAlpha (0.34f);   // buttons, segment tracks
 const juce::Colour field = juce::Colours::white.withAlpha (0.42f);   // value boxes
-const juce::Colour panel = juce::Colours::white.withAlpha (0.30f);
+const juce::Colour panel = juce::Colours::white.withAlpha (0.55f);
 const juce::Colour off   = juce::Colours::white.withAlpha (0.50f);   // unlit LEDs
 
 struct Fonts

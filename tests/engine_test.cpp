@@ -103,6 +103,12 @@ int main()
         const double d = ms::gainToDb (rms (run (in, q).l, 192000, 240000) / rms (in, 192000, 240000));
         check (std::abs (d) < 0.3, "equal loudness (dB)", d);
     }
+    { // Drive link: a quiet signal keeps its level whatever the Drive
+        const auto in = bassAndTop (sr, 1.0, 0.05, 0.01);
+        auto q = p; q.driveDb = 12; q.link = true;
+        const double d = ms::gainToDb (rms (run (in, q).l, 24000, 48000) / rms (in, 24000, 48000));
+        check (std::abs (d) < 0.01, "Drive linked: level unchanged (dB)", d);
+    }
     { // moving every knob at once does not click
         auto e = std::make_unique<ms::Engine>(); e->prepare (sr);
         auto q = p; q.driveDb = 3; e->setParams (q);

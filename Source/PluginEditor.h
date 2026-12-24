@@ -42,11 +42,11 @@ private:
 
     juce::ComboBox presetBox;
     juce::TextButton abBtn[2], copyBtn, bypassBtn { "bypass" };
-    juce::ToggleButton tipsBtn, strictBtn, matchBtn, deltaBtn;
-    std::unique_ptr<ButtonAtt> tipsAtt, strictAtt, matchAtt, deltaAtt, bypassAtt;
+    juce::ToggleButton tipsBtn, strictBtn, linkBtn, matchBtn, deltaBtn;
+    std::unique_ptr<ButtonAtt> tipsAtt, strictAtt, linkAtt, matchAtt, deltaAtt, bypassAtt;
     std::unique_ptr<juce::TooltipWindow> tooltipWindow;
 
-    juce::Rectangle<int> display { 412, 62, 424, 314 }, ceilTrack, listenTrack;
+    juce::Rectangle<int> display { 412, 62, 424, 314 }, ceilTrack, linkTrack, listenTrack;
 
     // smoothed values for display
     float meterIn = -100, meterOut = -100;

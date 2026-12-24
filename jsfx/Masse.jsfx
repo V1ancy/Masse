@@ -1,4 +1,4 @@
-desc:Masse - ecreteur a detail preserve (Dietcoke audio) - 0.2
+desc:Masse - ecreteur a detail preserve (Dietcoke audio) - 0.3
 // Principe : le son passe tout droit. Des "portes" (branches laterales, comme sur le Gyraf G21) ne s'ouvrent que
 // quand ca deborde, et retirent l'exces dans le grave et le medium, en phase, pour laisser la place au detail
 // sous le plafond. Ce qui depasse encore est ecrete, en 4x avec anti-repliement par primitive (ADAA).
@@ -12,6 +12,7 @@ slider3:detail=70<0,100,1>Detail (0 ecreteur classique, 100 detail entier)
 slider4:ceil_db=-0.3<-12,0,0.1>Plafond (dB)
 slider5:listen=0<0,2,1{Normal,Volume egal a l'entree,Delta (ce qui est retire)}>Ecoute
 
+slider8:link=0<0,1,1{Non,Oui}>Drive lie a la sortie
 slider7:gold=0<0,6,0.1>Or (dB)
 slider6:strict=1<0,1,1{Non - plus propre avant un limiteur,Oui}>Plafond strict
 
@@ -61,7 +62,7 @@ pdc_delay = LAT; pdc_bot_ch = 0; pdc_top_ch = 2;
 pos = 0; vpos = 0; xpos = 0;
 pin = pout = 0; mgain = 1;
 gr_door = gr_clip = 0;
-g_drive = 10^(drive/20); g_ceil = 10^(ceil_db/20); g_gold = 10^(gold/20) - 1; g_det = detail/100; k_sh = shape/100;
+g_drive = 10^(drive/20); g_ceil = 10^(ceil_db/20); g_link = link ? 1 : 0; g_gold = 10^(gold/20) - 1; g_det = detail/100; k_sh = shape/100;
 
 // courbe (seuil 1) : droite jusqu'au coude a, puis tanh vers 1. Exces f(u)-u et sa primitive.
 function lncosh(x) ( x + log(1 + exp(-2*x)) - 0.69314718056; );
@@ -90,6 +91,7 @@ g_gold += cs*(t_gold - g_gold); t_gold == 0 && g_gold < 0.00001 ? g_gold = 0;
 cgold = 1 - exp(-1/(0.03*srate));
 abs(t_sh - k_sh) > 0.00001 ? ( k_sh += cs*(t_sh - k_sh); abs(t_sh-k_sh) < 0.0001 ? k_sh = t_sh; setshape(k_sh); );
 mgain += cs*0.05*(mg_t - mgain);
+g_link += cs*((link ? 1 : 0) - g_link); g_out = g_ceil*(1 + g_link*(1/g_drive - 1));
 pos = (pos + 1) & (HIST-1); vb = vpos;
 c = 0;
 loop(2,
@@ -145,9 +147,9 @@ loop(2,
   z = yd + corr; strict ? z = min(1, max(-1, z));   // rares depassements du filtre 4x
   // ---- mesures : ce que retirent les portes, ce que retire l'ecretage
   xg = abs(x0*g_drive); 
-  pin += 0.00002*(x0*x0 - pin); pout += 0.00002*(sqr(z*g_ceil) - pout);
+  pin += 0.00002*(x0*x0 - pin); pout += 0.00002*(sqr(z*g_out) - pout);
   m_in = max(m_in*0.9998, xg); m_y = max(m_y*0.9998, abs(yd)); m_out = max(m_out*0.9998, abs(z));
-  spl(c) = listen == 2 ? (x0*g_drive - z)*g_ceil : z*g_ceil*mgain;
+  spl(c) = listen == 2 ? (x0*g_drive - z)*g_out : z*g_out*mgain;
   c += 1;
 );
 vpos = (vpos + 4) & (HIST-1);
@@ -161,6 +163,6 @@ function bar(yy lab v)
   gfx_set(0.45,0.86,0.76); gfx_rect(190, yy, min(150, max(0, v)*12.5), 12);
   gfx_set(0.85,0.93,0.91); gfx_x = 350; gfx_y = yy; gfx_drawnumber(-max(0,v), 1); gfx_drawstr(" dB"); );
 gfx_set(0.08,0.17,0.20); gfx_rect(0,0,gfx_w,gfx_h); gfx_setfont(1,"Arial",14);
-bar(16, "Portes et Or", db(m_in) - db(m_y));
+bar(16, "Kick et basse", db(m_in) - db(m_y));
 bar(44, "Ecretage", db(m_y) - db(m_out));
-gfx_x = 12; gfx_y = 76; gfx_drawstr("Sortie "); gfx_drawnumber(db(m_out*g_ceil), 1); gfx_drawstr(" dBFS");
+gfx_x = 12; gfx_y = 76; gfx_drawstr("Sortie "); gfx_drawnumber(db(m_out*g_out), 1); gfx_drawstr(" dBFS");

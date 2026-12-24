@@ -96,12 +96,13 @@ public:
     {
         double driveDb = 3.0, shape = 75.0, detail = 70.0, goldDb = 0.0, ceilingDb = -0.3;
         bool strict = true;      // hard stop at the ceiling for the rare overshoots of the oversampling filter
+        bool link = false;       // output lowered by exactly the Drive (fixed gain, safe to export)
         bool match = false;      // listening only: output brought to the loudness of the input
         bool delta = false, bypass = false;
     };
 
-    // for the editor: Or (gain), doors and clip (reduction), in dB
-    static constexpr int numStages = 3;
+    // for the editor: Or (gain), and the whole clipping, doors included (peak reduction), in dB
+    static constexpr int numStages = 2;
     std::atomic<float> nowDb[numStages] {}, avgDb[numStages] {}, maxDb[numStages] {};
     std::atomic<bool> resetMax { false };
     std::atomic<float> meterInDb { -100 }, meterOutDb { -100 }, loudnessDb { 0 }, crestInDb { 0 }, crestOutDb { 0 };
@@ -146,7 +147,7 @@ public:
         {
             fresh = false;
             drive = dbToGain (p.driveDb); ceiling = dbToGain (p.ceilingDb); gold = dbToGain (p.goldDb) - 1; detail = p.detail / 100;
-            shape = p.shape / 100; curve.set (shape); bypassMix = p.bypass ? 1 : 0; deltaMix = p.delta ? 1 : 0;
+            shape = p.shape / 100; curve.set (shape); linkMix = p.link ? 1 : 0; bypassMix = p.bypass ? 1 : 0; deltaMix = p.delta ? 1 : 0;
         }
     }
 
@@ -162,6 +163,8 @@ public:
         {
             glide (drive, tDrive, cs); glide (ceiling, tCeil, cs); glide (gold, tGold, cs); glide (detail, tDet, cs);
             if (shape != tShape) { glide (shape, tShape, cs); curve.set (shape); }
+            glide (linkMix, cur.link ? 1.0 : 0.0, cs);
+            const double outGain = ceiling * (1 + linkMix * (1 / drive - 1));
             glide (bypassMix, cur.bypass ? 1.0 : 0.0, cMix); glide (deltaMix, cur.delta ? 1.0 : 0.0, cMix);
             const double tMatch = cur.match && rmsOut > 1e-9 && rmsIn > 1e-9 ? std::clamp (std::sqrt (rmsIn / rmsOut), 0.02, 4.0) : 1.0;
             glide (matchGain, tMatch, cMatch);
@@ -204,7 +207,6 @@ public:
                     y = s.y[k].at (doorDelay);
                     if (s.quiet[k] <= taps && detail > 0) y -= (1.0 + 0.2 * k) * detail * dot (hDoor.data(), s.over[k].window (taps), taps);
                 }
-                win[3] = std::max (win[3], std::abs (y));
 
                 // ---- oversampled clip, as a correction
                 s.up.push (y);
@@ -230,9 +232,9 @@ public:
                 if (cur.strict) z = std::clamp (z, -1.0, 1.0);
                 win[4] = std::max (win[4], std::abs (z));
 
-                const double out = z * ceiling;
+                const double out = z * outGain;
                 rmsIn += 0.5 * cRms * (dry * dry - rmsIn); rmsOut += 0.5 * cRms * (out * out - rmsOut);
-                const double wet = out * matchGain, del = (dry * drive - z) * ceiling;
+                const double wet = out * matchGain, del = (dry * drive - z) * outGain;
                 double v = wet + deltaMix * (del - wet);
                 v += bypassMix * (dry - v);
                 io[c][i] = (float) v;
@@ -257,14 +259,13 @@ private:
         if (std::abs (v - target) < 1e-6) v = target;
     }
 
-    // 50 ms windows (stages are a few ms apart, which does not matter for a display)
+    // 50 ms windows (the two ends are a few ms apart, which does not matter for a display)
     void publish()
     {
         if (resetMax.exchange (false)) for (auto& m : mx) m = 0;
         const bool live = win[2] > 1e-3;
         const double now[numStages] = { live && win[0] > 0 ? std::max (0.0, 0.5 * gainToDb (win[1] / win[0])) : 0.0,
-                                        live ? std::max (0.0, gainToDb (win[2]) - gainToDb (win[3])) : 0.0,
-                                        live ? std::max (0.0, gainToDb (win[3]) - gainToDb (win[4])) : 0.0 };
+                                        live ? std::max (0.0, gainToDb (win[2]) - gainToDb (win[4])) : 0.0 };
         for (int k = 0; k < numStages; ++k)
         {
             if (now[k] > 0.05) avg[k] += 0.025 * (now[k] - avg[k]); else avg[k] *= 0.98;
@@ -295,7 +296,7 @@ private:
     int taps = 97, doorDelay = 48, os = 4;
     std::vector<double> hDoor, hDown, phase[4];
     bool fresh = true;
-    double drive = 1, ceiling = 1, gold = 0, detail = 0.7, shape = 0.75, bypassMix = 0, deltaMix = 0, matchGain = 1;
+    double drive = 1, ceiling = 1, gold = 0, detail = 0.7, shape = 0.75, linkMix = 0, bypassMix = 0, deltaMix = 0, matchGain = 1;
     double rmsIn = 0, rmsOut = 0, meterIn = 0, meterOut = 0;
     double win[9] {}, avg[numStages] {}, mx[numStages] {};
     int winN = 0;
