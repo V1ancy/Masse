@@ -103,9 +103,9 @@ public:
 
     // for the editor: Or (gain), and the whole clipping, doors included (peak reduction), in dB
     static constexpr int numStages = 2;
-    std::atomic<float> nowDb[numStages] {}, avgDb[numStages] {}, maxDb[numStages] {};
+    std::atomic<float> nowDb[numStages] {}, maxDb[numStages] {};
     std::atomic<bool> resetMax { false };
-    std::atomic<float> meterInDb { -100 }, meterOutDb { -100 }, loudnessDb { 0 }, crestInDb { 0 }, crestOutDb { 0 };
+    std::atomic<float> meterInDb { -100 }, meterOutDb { -100 }, outNowDb { -100 }, outMaxDb { -100 };   // output peak: now, held maximum
 
     void prepare (double sampleRate)
     {
@@ -137,7 +137,7 @@ public:
         }
         rmsIn = rmsOut = 0; matchGain = 1; meterIn = meterOut = 0;
         winN = 0; std::fill (std::begin (win), std::end (win), 0.0);
-        std::fill (std::begin (avg), std::end (avg), 0.0); std::fill (std::begin (mx), std::end (mx), 0.0);
+        std::fill (std::begin (mx), std::end (mx), 0.0); outMax = 0;
         fresh = true;
     }
 
@@ -171,7 +171,7 @@ public:
             glide (bypassMix, cur.bypass ? 1.0 : 0.0, cMix); glide (deltaMix, cur.delta ? 1.0 : 0.0, cMix);
             const double tMatch = cur.match && rmsOut > 1e-9 && rmsIn > 1e-9 ? std::clamp (std::sqrt (rmsIn / rmsOut), 0.02, 4.0) : 1.0;
             glide (matchGain, tMatch, cMatch);
-            double pIn = 0, pOut = 0, sIn = 0, sOut = 0;
+            double pIn = 0, pOut = 0;
 
             for (int c = 0; c < 2; ++c)
             {
@@ -242,10 +242,8 @@ public:
                 v += bypassMix * (dry - v);
                 io[c][i] = (float) v;
                 pIn = std::max (pIn, std::abs (dry)); pOut = std::max (pOut, std::abs (v));
-                sIn += dry * dry; sOut += out * out;
-                win[7] = std::max (win[7], std::abs (dry)); win[8] = std::max (win[8], std::abs (out));
+                win[8] = std::max (win[8], std::abs (v));
             }
-            win[5] += sIn; win[6] += sOut;
             meterIn = std::max (pIn, meterIn * fall); meterOut = std::max (pOut, meterOut * fall);
             if (++winN >= winLen) publish();
         }
@@ -265,21 +263,16 @@ private:
     // 50 ms windows (the two ends are a few ms apart, which does not matter for a display)
     void publish()
     {
-        if (resetMax.exchange (false)) for (auto& m : mx) m = 0;
+        if (resetMax.exchange (false)) { for (auto& m : mx) m = 0; outMax = 0; }
+        outMax = std::max (outMax, win[8]);
+        outNowDb = win[8] > 1e-5 ? (float) gainToDb (win[8]) : -100.0f; outMaxDb = outMax > 1e-5 ? (float) gainToDb (outMax) : -100.0f;
         const bool live = win[2] > 1e-3;
         const double now[numStages] = { live && win[0] > 0 ? std::max (0.0, 0.5 * gainToDb (win[1] / win[0])) : 0.0,
                                         live ? std::max (0.0, gainToDb (win[2]) - gainToDb (win[4])) : 0.0 };
         for (int k = 0; k < numStages; ++k)
         {
-            if (now[k] > 0.05) avg[k] += 0.025 * (now[k] - avg[k]); else avg[k] *= 0.98;
             mx[k] = std::max (mx[k], now[k]);
-            nowDb[k] = (float) now[k]; avgDb[k] = (float) avg[k]; maxDb[k] = (float) mx[k];
-        }
-        if (win[5] > 1e-9 * winN && win[6] > 1e-9 * winN)
-        {
-            const double rIn = 0.5 * gainToDb (win[5] / (2.0 * winN)), rOut = 0.5 * gainToDb (win[6] / (2.0 * winN));
-            auto follow = [] (std::atomic<float>& a, double v) { a = (float) (a.load() + 0.06 * (v - a.load())); };
-            follow (loudnessDb, rOut - rIn); follow (crestInDb, gainToDb (win[7]) - rIn); follow (crestOutDb, gainToDb (win[8]) - rOut);
+            nowDb[k] = (float) now[k]; maxDb[k] = (float) mx[k];
         }
         std::fill (std::begin (win), std::end (win), 0.0);
         winN = 0;
@@ -301,7 +294,7 @@ private:
     bool fresh = true;
     double drive = 1, ceiling = 1, gold = 0, detail = 0.7, shape = 0.75, linkMix = 0, bypassMix = 0, deltaMix = 0, matchGain = 1;
     double rmsIn = 0, rmsOut = 0, meterIn = 0, meterOut = 0;
-    double win[9] {}, avg[numStages] {}, mx[numStages] {};
+    double win[9] {}, mx[numStages] {}, outMax = 0;
     int winN = 0;
 };
 } // namespace ms

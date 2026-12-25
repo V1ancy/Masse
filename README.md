@@ -15,7 +15,12 @@ servent à l'écoute : à couper avant d'exporter.
 
 Rien ne dépasse et Or à 0 : la sortie est identique à l'entrée. Latence : 560 échantillons à 48 kHz (11,7 ms), compensée par le DAW.
 
-VST3 (Windows, macOS) et AU (macOS), compilés par GitHub Actions : onglet Actions, dernier build, artefacts.
+## Télécharger
+
+Dernière version vérifiée (liens fixes) : [Masse Windows](https://github.com/V1ancy/Masse/releases/latest/download/Masse-Windows.zip), [Masse Mac](https://github.com/V1ancy/Masse/releases/latest/download/Masse-Mac.zip).
+
+## Build
+
 La version JSFX pour Reaper est dans `jsfx/Masse.jsfx` (même son, plus lourde).
 
 Build local : `cmake -B build -DCMAKE_BUILD_TYPE=Release && cmake --build build --config Release`

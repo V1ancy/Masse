@@ -131,6 +131,7 @@ void MasseView::resized()
     listenTrack = ui::placeSegment ({ &matchBtn }, x, 422);
     ui::placeSegment ({ &deltaBtn }, x + mw + 6, 422);
 
+    outMaxRect = { display.getCentreX(), 310, display.getWidth() / 2, 62 };
     for (int k = 0; k < ms::Engine::numStages; ++k)
         maxRect[k] = { display.getX() + 56, 92 + k * 104, display.getWidth() - 112, 72 };
 }
@@ -147,8 +148,8 @@ void MasseView::timerCallback()
     auto follow = [] (float& v, float target) { v = target > v ? target : v + 0.35f * (target - v); };
     follow (meterIn, proc.engine.meterInDb.load());
     follow (meterOut, proc.engine.meterOutDb.load());
-    for (int k = 0; k < ms::Engine::numStages; ++k)   // light at once, fade over ~0.3 s
-        stageLed[k] = std::max (proc.engine.nowDb[k].load(), stageLed[k] * 0.8f);
+    for (int k = 0; k < ms::Engine::numStages; ++k) stageNow[k].push (proc.engine.nowDb[k].load());
+    if (const float o = proc.engine.outNowDb.load(); o >= outNow) { outNow = o; outWait = 12; } else if (outWait > 0) --outWait; else outNow = std::max (o, outNow - 1.0f);
     repaint (display);
 }
 
@@ -157,6 +158,7 @@ void MasseView::mouseDown (const juce::MouseEvent& e)
     // click on a MAX value: reset the held maxima
     for (auto& r : maxRect)
         if (r.contains (e.getPosition())) { proc.engine.resetMax = true; return; }
+    if (outMaxRect.contains (e.getPosition())) proc.engine.resetMax = true;
 }
 
 // ---------------------------------------------------------------- painting
@@ -182,7 +184,7 @@ void MasseView::drawAnalysis (juce::Graphics& g)
     level ((float) display.getX() + 30, meterIn, "in");
     level ((float) display.getRight() - 30, meterOut, "out");
 
-    // ---- what the plugin does, one row each: how much on average, how much right now (bar, 12 dB wide), the held maximum (tick)
+    // ---- what the plugin does, one row each: how much right now (number and bar, 12 dB wide), the held maximum (number and tick)
     const char* name[2] = { "Or", "Écrêtage" };
     const char* what[2] = { "remonte les passages faibles", "retiré aux crêtes" };
     for (int k = 0; k < ms::Engine::numStages; ++k)
@@ -191,7 +193,7 @@ void MasseView::drawAnalysis (juce::Graphics& g)
         const float sign = k == 0 ? 1.0f : -1.0f, mx = e.maxDb[k].load();
         auto dbText = [sign] (float v) { return v < 0.05f ? String ("0 dB") : num (sign * v, 1, true) + " dB"; };
         ui::text (g, fr (name[k]), r.withHeight (26), 20.0f, 3);
-        ui::text (g, dbText (e.avgDb[k].load()), r.withHeight (26), 24.0f, 3, Justification::centredRight, ui::deep);
+        ui::text (g, dbText (stageNow[k].v), r.withHeight (26), 24.0f, 3, Justification::centredRight, ui::deep);
         ui::text (g, fr (what[k]), r.withTrimmedTop (28).withHeight (18), 14.0f, 2);
         ui::text (g, "max " + dbText (mx), r.withTrimmedTop (28).withHeight (18), 14.0f, 2, Justification::centredRight);   // click to reset
         const auto bar = r.withTrimmedTop (55).withHeight (14);
@@ -199,7 +201,7 @@ void MasseView::drawAnalysis (juce::Graphics& g)
         g.setColour (ui::ink.withAlpha (0.13f));
         g.fillRoundedRectangle (bar, 7.0f);
         g.setColour (ui::deep);
-        if (stageLed[k] > 0.05f) g.fillRoundedRectangle (bar.withWidth (jmax (14.0f, width (stageLed[k]))), 7.0f);
+        if (stageNow[k].v > 0.05f) g.fillRoundedRectangle (bar.withWidth (jmax (14.0f, width (stageNow[k].v))), 7.0f);
         if (mx > 0.05f) g.fillRect (bar.getX() + jmin (bar.getWidth() - 2.0f, width (mx)), bar.getY() - 3.0f, 2.0f, 20.0f);
     }
 
@@ -208,10 +210,11 @@ void MasseView::drawAnalysis (juce::Graphics& g)
     g.setColour (ui::ink.withAlpha (0.18f));
     g.fillRect (x, 308.0f, w, 1.0f);
     const Rectangle<float> a (x, 317, w * 0.5f, 18), b = a.translated (w * 0.5f, 0);
-    ui::text (g, fr ("volume gagné"), a, 13.5f, 2, centred);
-    ui::text (g, num (e.loudnessDb.load(), 1, true) + " dB", a.translated (0, 19).withHeight (26), 21.0f, 3, centred, ui::deep);
-    ui::text (g, fr ("dynamique, avant \xe2\x86\x92 après"), b, 13.5f, 2, centred);
-    ui::text (g, num (e.crestInDb.load(), 1) + fr (" \xe2\x86\x92 ") + num (e.crestOutDb.load(), 1) + " dB", b.translated (0, 19).withHeight (26), 21.0f, 3, centred, ui::deep);
+    auto level2 = [] (float v) { return v < -99 ? fr ("\xe2\x88\x92\xe2\x88\x9e") : num (v, 1) + " dB"; };
+    ui::text (g, fr ("crête de sortie, instant"), a, 13.5f, 2, centred);
+    ui::text (g, level2 (outNow), a.translated (0, 19).withHeight (26), 21.0f, 3, centred, ui::deep);
+    ui::text (g, fr ("max (clic : remise à zéro)"), b, 13.5f, 2, centred);
+    ui::text (g, level2 (e.outMaxDb.load()), b.translated (0, 19).withHeight (26), 21.0f, 3, centred, ui::deep);
 }
 
 void MasseView::paint (juce::Graphics& g)

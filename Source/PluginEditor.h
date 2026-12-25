@@ -50,8 +50,15 @@ private:
 
     // smoothed values for display
     float meterIn = -100, meterOut = -100;
-    float stageLed[ms::Engine::numStages] {};
-    juce::Rectangle<int> maxRect[ms::Engine::numStages];
+    // instant value for the eye: rises at once, stays 0.4 s, then falls
+    struct Hold
+    {
+        float v = 0; int wait = 0;
+        void push (float now) { if (now >= v) { v = now; wait = 12; } else if (wait > 0) --wait; else v = std::max (now, v * 0.75f - 0.02f); }
+    };
+    Hold stageNow[ms::Engine::numStages];
+    float outNow = -100; int outWait = 0;
+    juce::Rectangle<int> maxRect[ms::Engine::numStages], outMaxRect;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (MasseView)
 };

@@ -68,3 +68,33 @@ jobs:
           cp -R "build/Masse_artefacts/Release/AU/Masse.component" ~/Library/Audio/Plug-Ins/Components/
           killall -9 AudioComponentRegistrar || true
           auval -v aufx Mass Dcka
+
+  # publishes the checked build at a fixed address: releases/latest
+  publish:
+    needs: build
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: dl
+      - name: Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir out
+          for d in dl/*/; do
+            n=$(basename "$d"); n=${n/macOS/Mac}
+            find "$d" -path "*/Contents/MacOS/*" -type f -exec chmod +x {} +
+            mkdir -p "flat/$n"; find "$d" -type d \( -name "*.vst3" -o -name "*.component" \) -prune -exec cp -a {} "flat/$n/" \;
+            (cd "flat/$n" && zip -qry "$GITHUB_WORKSPACE/out/$n.zip" .)
+          done
+          cp docs/*_Manuel.pdf out/ 2>/dev/null || true
+          V=v$(sed -nE 's/^project *\([^ ]+ VERSION ([0-9.]+).*/\1/p' CMakeLists.txt)
+          test "$V" != v
+          gh release view "$V" >/dev/null 2>&1 || gh release create "$V" --target "$GITHUB_SHA" --title "$V" --notes "$(git log -1 --format=%B)"
+          gh release upload "$V" out/* --clobber
+          gh release edit "$V" --latest
