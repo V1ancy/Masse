@@ -8,6 +8,8 @@
 //      low-passed at 500 Hz (linear phase, so it stays aligned) and taken away, four times in a row. Kick and bass give
 //      way and leave room for the mids and highs under the ceiling
 //   -> clip of what still exceeds, 4x oversampled (2x from 88.2 kHz) with antiderivative anti-aliasing, in correction form
+//   -> catch: what the oversampling filter pushes back over the ceiling is taken in by a short look-ahead gain, common to both
+//      channels (a cut here, sample by sample, would alias). At or under the ceiling it does nothing
 //   -> ceiling
 // With Drive and Or at 0, a sound under 0 dBFS comes out as the delayed input times the ceiling, nothing else.
 #pragma once
@@ -95,6 +97,66 @@ struct Curve
     }
 };
 
+// Gain that never lets a peak over 1: sliding minimum over the look-ahead, slow release, then a moving average of the same
+// length. The average only ever sees gains that are low enough for the sample leaving the delay, so the ceiling is certain.
+class Catch
+{
+public:
+    void prepare (double sr)
+    {
+        len = std::max (8, (int) std::lround (sr * 0.0015));
+        release = 1 - std::exp (-1.0 / (0.030 * sr));
+        for (auto& d : dl) d.assign ((size_t) len, 0.0);
+        q.assign ((size_t) len + 1, {}); head = tail = 0;
+        box.assign ((size_t) len, 0.0);                      // 1 - gain, so that silence is exactly zero
+        sum = held = 0; pos = 0; n = 0; idle = len * 2;
+    }
+    int latency() const { return len - 1; }
+
+    inline void delay (double& l, double& r)
+    {
+        dl[0][(size_t) pos] = l; dl[1][(size_t) pos] = r;
+        sum -= box[(size_t) pos]; box[(size_t) pos] = 0;
+        pos = pos + 1 >= len ? 0 : pos + 1;
+        l = dl[0][(size_t) pos]; r = dl[1][(size_t) pos];
+        held = 0; head = tail; ++n; idle = std::min (idle + 1, 2 * len);
+        if (idle >= len) sum = 0;
+    }
+
+    // left and right in, delayed and held under 1 out
+    inline void process (double& l, double& r)
+    {
+        const double pk = std::max (std::abs (l), std::abs (r)), need = pk > 1.0 ? 1.0 - 1.0 / pk : 0.0;
+        const int size = (int) q.size();
+        while (head != tail && q[(size_t) ((tail + size - 1) % size)].v <= need) tail = (tail + size - 1) % size;
+        q[(size_t) tail] = { need, n }; tail = (tail + 1) % size;
+        if (n - q[(size_t) head].at >= len) head = (head + 1) % size;
+        ++n;
+        const double top = q[(size_t) head].v;
+        held = top > held ? top : held + release * (top - held);
+        if (held < 1e-7) held = 0;
+        idle = held > 0 ? 0 : std::min (idle + 1, 2 * len);
+        sum += held - box[(size_t) pos];
+        box[(size_t) pos] = held;
+        if (idle >= len) sum = 0;                            // no rounding left behind
+        dl[0][(size_t) pos] = l; dl[1][(size_t) pos] = r;
+        pos = pos + 1 >= len ? 0 : pos + 1;
+        l = dl[0][(size_t) pos]; r = dl[1][(size_t) pos];
+        if (idle < len)
+        {
+            const double g = 1.0 - sum / len;
+            l = std::clamp (l * g, -1.0, 1.0); r = std::clamp (r * g, -1.0, 1.0);   // rounding only
+        }
+    }
+
+private:
+    struct Item { double v = 0; long long at = 0; };
+    std::vector<Item> q; std::vector<double> dl[2], box;
+    int len = 66, head = 0, tail = 0, pos = 0, idle = 0;
+    long long n = 0;
+    double release = 0.001, sum = 0, held = 0;
+};
+
 class Engine
 {
 public:
@@ -126,6 +188,7 @@ public:
         hGold = design (goldTaps, 2500.0 / sr, 5.0, 1.0);
         // up: odd length, down: even length. Delays up + down + half a sample for the ADAA = exactly 32 samples
         os = sr < 80000 ? 4 : 2;
+        hold.prepare (sr);
         const auto hUp = design (32 * os - 1, 0.44 / os, 7.5, os);
         hDown = design (32 * os + 2, 0.44 / os, 7.5, 1.0);
         for (int j = 0; j < os; ++j)
@@ -149,7 +212,7 @@ public:
         fresh = true;
     }
 
-    int latency() const { return numDoors * doorDelay + goldDelay + osDelay; }
+    int latency() const { return numDoors * doorDelay + goldDelay + osDelay + hold.latency(); }
 
     void setParams (const Params& p)
     {
@@ -181,7 +244,7 @@ public:
             glide (bypassMix, cur.bypass ? 1.0 : 0.0, cMix); glide (deltaMix, cur.delta ? 1.0 : 0.0, cMix);
             const double tMatch = cur.match && rmsOut > 1e-9 && rmsIn > 1e-9 ? std::clamp (std::sqrt (rmsIn / rmsOut), 0.02, 4.0) : 1.0;
             glide (matchGain, tMatch, cMatch);
-            double pIn = 0, pOut = 0;
+            double pIn = 0, pOut = 0, zs[2], drys[2];
 
             for (int c = 0; c < 2; ++c)
             {
@@ -241,8 +304,14 @@ public:
                     for (int j = 0; j < os; ++j) s.down.push (0.0);
                     s.lastU = y; s.lastInt = 0;
                 }
-                double z = s.up.at (osDelay) + corr;
-                if (cur.strict) z = std::clamp (z, -1.0, 1.0);
+                zs[c] = s.up.at (osDelay) + corr;
+                drys[c] = dry;
+            }
+            if (cur.strict) hold.process (zs[0], zs[1]);
+            else hold.delay (zs[0], zs[1]);
+            for (int c = 0; c < 2; ++c)
+            {
+                const double z = zs[c], dry = drys[c];
                 win[4] = std::max (win[4], std::abs (z));
 
                 const double out = z * outGain;
@@ -298,6 +367,7 @@ private:
 
     Params cur;
     Curve curve;
+    Catch hold;
     double sr = 48000;
     int taps = 241, doorDelay = 120, goldTaps = 97, goldDelay = 48, os = 4;
     std::vector<double> hDoor, hGold, hDown, phase[4];

@@ -98,14 +98,15 @@ int main()
         const double pk = ms::gainToDb (peak (run (loud, q).l) / peak (run (loud, q0).l));
         check (std::abs (pk) < 0.2, "Or 6 dB: the peaks do not move (dB)", pk);
     }
-    { // aliasing of a clipped 7 kHz tone, without the strict ceiling
+    for (bool strict : { false, true })
+    { // aliasing of a clipped 7 kHz tone, without then with the strict ceiling
         Sig in ((size_t) sr * 2); for (size_t i = 0; i < in.size(); ++i) in[i] = (float) (0.95 * std::sin (2 * ms::pi * 7001 * (double) i / sr));
-        auto q = p; q.driveDb = 6; q.shape = 95; q.detail = 0; q.strict = false;
+        auto q = p; q.driveDb = 6; q.shape = 95; q.detail = 0; q.strict = strict;
         const auto o = run (in, q);
         const double a1 = amp (o.l, 7001, sr, 48000, 48000);
         double al = 0; for (int k = 5; k < 60; k += 2) { double f = std::fmod (k * 7001.0, sr); if (f > sr / 2) f = sr - f; if (f < 20000) al += std::pow (amp (o.l, f, sr, 48000, 48000), 2); }
         const double dB = 10 * std::log10 (al / (a1 * a1) + 1e-20);
-        check (dB < -65, "aliasing of a clipped 7 kHz tone (dB)", dB);
+        check (dB < -65, strict ? "aliasing of a clipped 7 kHz tone, strict ceiling (dB)" : "aliasing of a clipped 7 kHz tone (dB)", dB);
     }
     { // bypass = delayed input; equal loudness brings the output back to the input level
         const auto in = bassAndTop (sr, 5.0, 0.6, 0.05);
