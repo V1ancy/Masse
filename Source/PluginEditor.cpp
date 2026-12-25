@@ -7,7 +7,7 @@ MasseView::MasseView (MasseProcessor& p) : proc (p)
     setLookAndFeel (&lnf);
 
     setupKnob (driveKnob, "drive", "drive",
-               fr ("Drive : pousse le son dans l'écrêtage. Monte jusqu'à ce que le kick commence à saturer, puis règle Détail."));
+               fr ("Drive : pousse le son dans l'écrêtage. À 0 dB, un son qui reste sous 0 dBFS n'est pas écrêté. Monte jusqu'à ce que le kick commence à saturer, puis règle Détail."));
     setupKnob (shapeKnob, "shape", fr ("doux \xe2\x86\x92 dur"),
                fr ("Forme de l'écrêtage. À gauche (0) : doux, plus rond et plus chaud, un peu moins fort. À droite (100) : dur, le plus de volume et d'impact."));
     setupKnob (detailKnob, "detail", fr ("détail"),

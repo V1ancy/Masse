@@ -50,6 +50,13 @@ int main()
         double err = 0; for (size_t i = (size_t) o.latency; i < in.size(); ++i) err = std::max (err, (double) std::abs (o.l[i] - in[i - (size_t) o.latency]));
         check (err == 0.0, "quiet signal: bit-exact, latency correct", err);
     }
+    { // Drive 0, default shape, a loud sound right up to 0 dBFS: nothing is clipped, and the display says so
+        const auto in = bassAndTop (sr, 1.0, 0.95, 0.05);
+        auto q = p; q.shape = 75; q.detail = 35;
+        const auto o = run (in, q);
+        double err = 0; for (size_t i = (size_t) o.latency; i < in.size(); ++i) err = std::max (err, (double) std::abs (o.l[i] - in[i - (size_t) o.latency]));
+        check (err == 0.0, "Drive 0: full-scale sound untouched", err);
+    }
     { // Detail keeps the top while the bass is clipped, at a small cost in level
         const auto in = bassAndTop (sr, 3.0, 0.95, 0.05);
         auto q = p; q.driveDb = 8; q.shape = 100;

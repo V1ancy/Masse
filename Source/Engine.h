@@ -9,7 +9,7 @@
 //      way and leave room for the mids and highs under the ceiling
 //   -> clip of what still exceeds, 4x oversampled (2x from 88.2 kHz) with antiderivative anti-aliasing, in correction form
 //   -> ceiling
-// With Or at 0 and nothing over the ceiling, the output is the delayed input, bit for bit.
+// With Drive and Or at 0, a sound under 0 dBFS comes out as the delayed input times the ceiling, nothing else.
 #pragma once
 
 #include <algorithm>
@@ -69,8 +69,16 @@ struct History
 // Curve with the ceiling at 1: straight up to the knee, then tanh. Works on the excess f(u) - u and its antiderivative.
 struct Curve
 {
-    double knee = 0.75, span = 0.25, target = 0.9;
-    void set (double shape) { knee = std::min (shape, 0.995); span = 1 - knee; target = knee + 0.6 * span; }
+    double knee = 0.75, span = 0.25, target = 0.9, wake = 0.525;
+    // The knee never goes lower than what the drive can push over the ceiling: at 0 dB of drive, a sound that stays under
+    // 0 dBFS is not touched at all; the whole Shape is reached once 1 / drive is below it (2.5 dB at 75 %).
+    void set (double shape, double drive)
+    {
+        knee = std::max (std::min (shape, 0.995), std::min (1.0 / std::max (drive, 1e-6), 0.9999));
+        span = 1 - knee; target = knee + 0.6 * span;
+        wake = knee > 0.9 ? 0.63 + (knee - 0.9) * 3.7 : 0.7 * knee;      // level from which the oversampled clip starts running
+        if (knee > 0.9998) { target = 1.0; wake = 1.0; }
+    }
     static double lnCosh (double x) { return x + std::log1p (std::exp (-2 * x)) - 0.69314718055994531; }
     double excess (double u) const
     {
@@ -150,7 +158,7 @@ public:
         {
             fresh = false;
             drive = dbToGain (p.driveDb); ceiling = dbToGain (p.ceilingDb); gold = dbToGain (p.goldDb) - 1; detail = p.detail / 100;
-            shape = p.shape / 100; curve.set (shape); linkMix = p.link ? 1 : 0; bypassMix = p.bypass ? 1 : 0; deltaMix = p.delta ? 1 : 0;
+            shape = p.shape / 100; curve.set (shape, drive); linkMix = p.link ? 1 : 0; bypassMix = p.bypass ? 1 : 0; deltaMix = p.delta ? 1 : 0;
         }
     }
 
@@ -165,7 +173,9 @@ public:
         for (int i = 0; i < n; ++i)
         {
             glide (drive, tDrive, cs); glide (ceiling, tCeil, cs); glide (gold, tGold, cs); glide (detail, tDet, cs);
-            if (shape != tShape) { glide (shape, tShape, cs); curve.set (shape); }
+            const bool moving = shape != tShape || curveDrive != drive;
+            glide (shape, tShape, cs);
+            if (moving) { curveDrive = drive; curve.set (shape, drive); }
             glide (linkMix, cur.link ? 1.0 : 0.0, cs);
             const double outGain = ceiling * (1 + linkMix * (1 / drive - 1));
             glide (bypassMix, cur.bypass ? 1.0 : 0.0, cMix); glide (deltaMix, cur.delta ? 1.0 : 0.0, cMix);
@@ -213,7 +223,7 @@ public:
 
                 // ---- oversampled clip, as a correction
                 s.up.push (y);
-                s.clipQuiet = std::abs (y) > 0.7 * curve.knee ? 0 : std::min (s.clipQuiet + 1, 1 << 20);
+                s.clipQuiet = std::abs (y) > curve.wake ? 0 : std::min (s.clipQuiet + 1, 1 << 20);
                 double corr = 0;
                 if (s.clipQuiet < 80)
                 {
@@ -292,7 +302,7 @@ private:
     int taps = 241, doorDelay = 120, goldTaps = 97, goldDelay = 48, os = 4;
     std::vector<double> hDoor, hGold, hDown, phase[4];
     bool fresh = true;
-    double drive = 1, ceiling = 1, gold = 0, detail = 0.7, shape = 0.75, linkMix = 0, bypassMix = 0, deltaMix = 0, matchGain = 1;
+    double curveDrive = 0, drive = 1, ceiling = 1, gold = 0, detail = 0.7, shape = 0.75, linkMix = 0, bypassMix = 0, deltaMix = 0, matchGain = 1;
     double rmsIn = 0, rmsOut = 0, meterIn = 0, meterOut = 0;
     double win[9] {}, mx[numStages] {}, outMax = 0;
     int winN = 0;
